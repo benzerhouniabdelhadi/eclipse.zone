@@ -21,6 +21,7 @@ button:hover{background:#b77aff}
 </style>
 </head>
 <body>
+
 <div class="container">
 <h1>☾ ECLIPSE ZONE</h1>
 <p style="text-align:center;color:#c58aff">لوحة تحكم المدير</p>
@@ -31,6 +32,13 @@ button:hover{background:#b77aff}
 <input id="password" type="password" placeholder="كلمة المرور">
 <button onclick="login()">دخول</button>
 <p class="note">هذه الصفحة مخصصة للمدير فقط.</p>
+</div>
+
+<div class="card hidden" id="recovery">
+<h2>تغيير كلمة المرور</h2>
+<input id="newPassword" type="password" placeholder="كلمة المرور الجديدة">
+<input id="confirmPassword" type="password" placeholder="تأكيد كلمة المرور">
+<button onclick="changePassword()">حفظ كلمة المرور</button>
 </div>
 
 <div class="card hidden" id="dashboard">
@@ -66,7 +74,7 @@ button:hover{background:#b77aff}
 </div>
 
 <script>
-const SUPABASE_URL = "https://oynyukltqxxxvchvqmli.supabase.co/rest/v1/";
+const SUPABASE_URL = "https://oynyukltqxxxvchvqmli.supabase.co";
 const SUPABASE_KEY = "sb_publishable_Cr8t1syPOh2bi_dJcNWU4A_E_ywgHom";
 
 const db = window.supabase.createClient(
@@ -80,14 +88,26 @@ function status(message) {
   statusBox.textContent = message;
 }
 
-function showDashboard(user) {
+function hideAll() {
   document.getElementById("login").classList.add("hidden");
+  document.getElementById("recovery").classList.add("hidden");
+  document.getElementById("dashboard").classList.add("hidden");
+}
+
+function showDashboard(user) {
+  hideAll();
   document.getElementById("dashboard").classList.remove("hidden");
 }
 
 function showLogin() {
+  hideAll();
   document.getElementById("login").classList.remove("hidden");
-  document.getElementById("dashboard").classList.add("hidden");
+}
+
+function showRecovery() {
+  hideAll();
+  document.getElementById("recovery").classList.remove("hidden");
+  status("أدخل كلمة المرور الجديدة.");
 }
 
 async function login() {
@@ -111,8 +131,56 @@ async function login() {
     return;
   }
 
+  // التحقق من أن الحساب مدير فعلاً
+  const {data: admin, error: adminError} = await db
+    .from("admins")
+    .select("user_id")
+    .eq("user_id", data.user.id)
+    .maybeSingle();
+
+  if (adminError || !admin) {
+    await db.auth.signOut();
+    showLogin();
+    status("هذا الحساب ليس لديه صلاحية المدير.");
+    return;
+  }
+
   showDashboard(data.user);
   status("تم تسجيل الدخول. أهلاً بك في لوحة المدير!");
+}
+
+async function changePassword() {
+  const password = document.getElementById("newPassword").value;
+  const confirm = document.getElementById("confirmPassword").value;
+
+  if (password.length < 8) {
+    status("اجعل كلمة المرور 8 أحرف على الأقل.");
+    return;
+  }
+
+  if (password !== confirm) {
+    status("كلمتا المرور غير متطابقتين.");
+    return;
+  }
+
+  status("جارٍ تغيير كلمة المرور...");
+
+  const {error} = await db.auth.updateUser({
+    password: password
+  });
+
+  if (error) {
+    status("حدث خطأ: " + error.message);
+    return;
+  }
+
+  await db.auth.signOut();
+
+  document.getElementById("newPassword").value = "";
+  document.getElementById("confirmPassword").value = "";
+
+  showLogin();
+  status("تم تغيير كلمة المرور بنجاح! سجل الدخول الآن.");
 }
 
 async function logout() {
@@ -194,8 +262,35 @@ async function addMod() {
   document.getElementById("image").value = "";
 }
 
-db.auth.getSession().then(({data}) => {
+// استقبال رابط استعادة كلمة المرور
+db.auth.onAuthStateChange((event, session) => {
+  if (event === "PASSWORD_RECOVERY") {
+    showRecovery();
+  }
+});
+
+// التحقق من الجلسة عند فتح الصفحة
+db.auth.getSession().then(async ({data, error}) => {
+  if (error) {
+    showLogin();
+    status("تعذر التحقق من الجلسة.");
+    return;
+  }
+
   if (data.session) {
+    const {data: admin, error: adminError} = await db
+      .from("admins")
+      .select("user_id")
+      .eq("user_id", data.session.user.id)
+      .maybeSingle();
+
+    if (adminError || !admin) {
+      await db.auth.signOut();
+      showLogin();
+      status("هذا الحساب ليس لديه صلاحية المدير.");
+      return;
+    }
+
     showDashboard(data.session.user);
     status("أنت مسجل الدخول.");
   } else {
@@ -204,5 +299,6 @@ db.auth.getSession().then(({data}) => {
   }
 });
 </script>
+
 </body>
 </html>
